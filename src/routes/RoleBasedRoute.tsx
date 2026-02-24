@@ -1,5 +1,6 @@
 import { Navigate } from 'react-router-dom'
 import { useAppSelector } from '@/store/hooks'
+import { devBypassAuth } from '@/lib/featureFlags'
 
 interface RoleBasedRouteProps {
   children: React.ReactNode
@@ -23,6 +24,10 @@ interface RoleBasedRouteProps {
 export function RoleBasedRoute({ children, allowedRoles }: RoleBasedRouteProps) {
   const isAuthenticated = useAppSelector((s) => s.auth.isAuthenticated)
   const userRoles = useAppSelector((s) => s.auth.user?.roles)
+
+  if (devBypassAuth) {
+    return children
+  }
 
   // Not authenticated - redirect to login
   if (!isAuthenticated) {

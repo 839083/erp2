@@ -1,74 +1,166 @@
-import { useAppSelector, useAppDispatch } from '@/store/hooks'
-import { logout } from '@/store/slices/authSlice'
-import { useNavigate } from 'react-router-dom'
-import { LogOut } from 'lucide-react'
+import { useEffect, useState } from 'react'
+import { DashboardShell } from '@/components/dashboard/DashboardShell'
 import { api } from '@/lib/axios'
 import { toast } from 'sonner'
 
-export default function SuperAdminDashboard() {
-  const user = useAppSelector((s) => s.auth.user)
-  const refreshToken = useAppSelector((s) => s.auth.refreshToken)
-  const dispatch = useAppDispatch()
-  const navigate = useNavigate()
+type AdminUser = {
+  id: string
+  name: string
+  email: string
+  permissions: {
+    canManageStudents: boolean
+    canManageTeachers: boolean
+    canAssignClasses: boolean
+    canApproveLeaves: boolean
+    canViewReports: boolean
+  }
+}
 
-  const handleLogout = async () => {
-    try {
-      if (refreshToken) {
-        await api.post('/auth/logout', { refreshToken })
+export default function SuperAdminDashboard() {
+  const [admins, setAdmins] = useState<AdminUser[]>([])
+  const [loading, setLoading] = useState(false)
+  const [saving, setSaving] = useState(false)
+
+  useEffect(() => {
+    const fetchAdmins = async () => {
+      setLoading(true)
+      try {
+        const res = await api.get<AdminUser[]>('/super-admin/admin-permissions')
+        setAdmins(res.data)
+      } catch (err) {
+        console.error(err)
+        toast.error('Unable to load admin permissions.')
+      } finally {
+        setLoading(false)
       }
+    }
+    fetchAdmins()
+  }, [])
+
+  const togglePermission = (adminId: string, key: keyof AdminUser['permissions']) => {
+    setAdmins((prev) =>
+      prev.map((admin) =>
+        admin.id === adminId
+          ? {
+              ...admin,
+              permissions: {
+                ...admin.permissions,
+                [key]: !admin.permissions[key],
+              },
+            }
+          : admin,
+      ),
+    )
+  }
+
+  const handleSavePermissions = async () => {
+    setSaving(true)
+    try {
+      await api.post('/super-admin/admin-permissions', admins)
+      toast.success('Admin permissions updated successfully.')
     } catch (err) {
-      console.error('Logout API error:', err)
+      console.error(err)
+      toast.error('Unable to save admin permissions. Please try again.')
     } finally {
-      dispatch(logout())
-      navigate('/login', { replace: true })
-      toast.success('Logged out successfully')
+      setSaving(false)
     }
   }
 
   return (
-    <div className="min-h-screen bg-gradient-to-br from-red-50 to-red-100 p-8">
-      <div className="max-w-7xl mx-auto">
-        <div className="bg-white rounded-lg shadow-lg p-8">
-          <div className="flex justify-end mb-4">
-            <button
-              onClick={handleLogout}
-              className="flex items-center gap-2 px-4 py-2 bg-red-600 text-white rounded-lg hover:bg-red-700 transition font-medium"
-            >
-              <LogOut className="w-4 h-4" />
-              Logout
-            </button>
+    <DashboardShell
+      title="Super Admin Control Center"
+      subtitle="Control what each admin can do — from managing students and teachers to approving leave and viewing reports."
+      accent="purple"
+    >
+      <section className="space-y-4">
+        <div className="flex flex-col gap-2 sm:flex-row sm:items-baseline sm:justify-between">
+          <div>
+            <h2 className="text-base font-semibold text-slate-900 md:text-lg">
+              Admin permissions matrix
+            </h2>
+            <p className="text-sm text-slate-600">
+              Turn individual capabilities on or off per admin. Changes apply immediately after you
+              save.
+            </p>
           </div>
-          <h1 className="text-4xl font-bold text-red-900 mb-2">SuperAdmin Overview</h1>
-          <p className="text-red-700 mb-6">System-wide administration and monitoring</p>
-
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-6 mt-8">
-            <div className="bg-red-50 border-2 border-red-200 rounded-lg p-6">
-              <h2 className="text-xl font-semibold text-red-900 mb-3">System Management</h2>
-              <ul className="text-red-700 space-y-2">
-                <li>✓ User Management</li>
-                <li>✓ School Administration</li>
-                <li>✓ System Settings</li>
-                <li>✓ Audit Logs</li>
-              </ul>
-            </div>
-
-            <div className="bg-red-50 border-2 border-red-200 rounded-lg p-6">
-              <h2 className="text-xl font-semibold text-red-900 mb-3">User Information</h2>
-              <div className="text-red-700 space-y-2">
-                <p><strong>Name:</strong> {user?.username}</p>
-                <p><strong>Email:</strong> {user?.email}</p>
-                <p><strong>ID:</strong> {user?.userId}</p>
-                <p><strong>Roles:</strong> {user?.roles.join(', ')}</p>
-              </div>
-            </div>
-          </div>
-
-          <div className="mt-8 p-4 bg-red-100 border-l-4 border-red-500 text-red-900">
-            <p className="font-semibold">Welcome to SuperAdmin Dashboard</p>
-            <p className="text-sm mt-2">You have system-wide access to all features and settings.</p>
-          </div>
+          <button
+            type="button"
+            disabled={saving}
+            onClick={handleSavePermissions}
+            className="inline-flex items-center justify-center rounded-full bg-[#450693] px-4 py-2 text-xs font-semibold text-white shadow-sm ring-1 ring-[#8C00FF]/40 transition hover:bg-[#3a057c] disabled:cursor-not-allowed disabled:opacity-60"
+          >
+            {saving ? 'Saving…' : 'Save permission changes'}
+          </button>
         </div>
-      </div>
-    </div>
+
+        <div className="overflow-x-auto rounded-2xl border border-slate-100 bg-white/95">
+          {loading ? (
+            <p className="p-4 text-sm text-slate-600">Loading admin users…</p>
+          ) : admins.length === 0 ? (
+            <p className="p-4 text-sm text-slate-600">
+              No admin users found. Once admins are created, you can manage their permissions here.
+            </p>
+          ) : (
+            <table className="min-w-full text-left text-xs text-slate-700 md:text-sm">
+              <thead className="bg-slate-50 text-[11px] uppercase tracking-wide text-slate-500">
+                <tr>
+                  <th className="px-3 py-2">Admin</th>
+                  <th className="px-3 py-2">Email</th>
+                  <th className="px-3 py-2 text-center">Manage students</th>
+                  <th className="px-3 py-2 text-center">Manage teachers</th>
+                  <th className="px-3 py-2 text-center">Assign classes</th>
+                  <th className="px-3 py-2 text-center">Approve leaves</th>
+                  <th className="px-3 py-2 text-center">View reports</th>
+                </tr>
+              </thead>
+              <tbody>
+                {admins.map((admin) => (
+                  <tr key={admin.id} className="border-t border-slate-100 bg-white last:border-b">
+                    <td className="px-3 py-2 align-middle font-medium text-slate-900">
+                      {admin.name}
+                    </td>
+                    <td className="px-3 py-2 align-middle text-slate-700">{admin.email}</td>
+                    {(
+                      [
+                        'canManageStudents',
+                        'canManageTeachers',
+                        'canAssignClasses',
+                        'canApproveLeaves',
+                        'canViewReports',
+                      ] as const
+                    ).map((key) => (
+                      <td key={key} className="px-3 py-2 text-center align-middle">
+                        <button
+                          type="button"
+                          onClick={() => togglePermission(admin.id, key)}
+                          className={`inline-flex h-7 w-7 items-center justify-center rounded-full text-[11px] font-semibold ring-1 transition ${
+                            admin.permissions[key]
+                              ? 'bg-emerald-50 text-emerald-700 ring-emerald-200'
+                              : 'bg-slate-50 text-slate-500 ring-slate-200'
+                          }`}
+                          aria-pressed={admin.permissions[key]}
+                        >
+                          {admin.permissions[key] ? 'On' : 'Off'}
+                        </button>
+                      </td>
+                    ))}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          )}
+        </div>
+
+        <div className="rounded-2xl bg-[#450693]/95 p-4 text-slate-50 shadow-sm">
+          <h3 className="text-sm font-semibold md:text-base">Safety and clarity</h3>
+          <p className="mt-2 text-sm text-slate-100">
+            Permissions are grouped by plain-language tasks so that it is easy to explain which
+            admin can do what, even to non-technical school leaders and parents on the governing
+            body.
+          </p>
+        </div>
+      </section>
+    </DashboardShell>
   )
 }
+
